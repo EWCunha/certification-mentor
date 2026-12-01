@@ -64,6 +64,10 @@ class State:
 
     def __init__(self, rag: Union[RAGBase, RAGPgVector]):
         self.rag = rag
+        self.questions = []
+        self.count_per_category = {}
+        self._next_question_number = 1
+        self._exam_ended = False
 
     # def make_call(self, call: ResponseFunctionToolCall) -> dict[str, Any]:
     #     logger = getLogger(__name__)
@@ -155,7 +159,7 @@ class State:
 
         return question_number
 
-    def add_answer(self, question_number: int, given_answer: str) -> bool:
+    def add_answer(self, question_number: int, given_answer: str) -> tuple[bool, bool]:
         """
         Add an answer to a question.
 
@@ -164,15 +168,26 @@ class State:
             given_answer (str): The given answer. Give only the choice letter, not the choice text.
 
         Returns:
-            bool: True if the answer is correct, False otherwise.
+            tuple[bool, bool]: A tuple with the first element being True if the answer is correct, False otherwise, and the second element being True if the answer is valid, False otherwise.
         """
 
         self._check_question_number(question_number)
 
+        answer_index = ascii_uppercase.index(given_answer.upper())
+        if answer_index == -1 or answer_index >= len(
+            self.questions[question_number - 1].choices
+        ):
+            is_valid = False
+        else:
+            is_valid = True
+
+        if not is_valid:
+            return False, False
+
         self.questions[question_number - 1].given_answer = ascii_uppercase.index(
             given_answer.upper()
         )
-        return self.questions[question_number - 1].is_correct()
+        return self.questions[question_number - 1].is_correct(), is_valid
 
     def add_reason(self, question_number: int, reason: str):
         """

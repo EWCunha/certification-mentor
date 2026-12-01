@@ -3,8 +3,7 @@ from bs4 import BeautifulSoup
 from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import urlparse
-
-_REMOVE_TAGS = ["script", "style", "header", "footer", "nav", "aside"]
+from ingestion.chunker import Chunker
 
 
 class CrawlError(Exception):
@@ -30,13 +29,15 @@ class CrawledPage:
 class Crawler:
     client: Client
     timeout: int
+    chunker: Chunker
 
     def __init__(self, timeout: int = 30):
         self.client = Client(timeout=timeout)
         self.timeout = timeout
+        self.chunker = Chunker()
 
-    def crawl(self, url: str) -> CrawledPage:
-        """Crawl a URL and return the crawled page."""
+    def crawl(self, url: str) -> list[CrawledPage]:
+        """Crawl a URL and return one page per chunk."""
 
         try:
             response = self._fetch_url(url)
@@ -52,11 +53,12 @@ class Crawler:
         response.raise_for_status()
         return response
 
-    def _extract_info(self, response: Response, url: str) -> CrawledPage:
+    def _extract_info(self, response: Response, url: str) -> list[CrawledPage]:
         """Extract the information from an HTML/Markdown document."""
 
         if self._is_markdown(url, response.headers.get("content-type")):
             text = response.text.strip()
+            chunks = self.chunker.chunk(text)
             title = None
             for line in text.splitlines():
                 line = line.strip()
@@ -72,7 +74,6 @@ class Crawler:
                 title = title.title()
         else:
             soup = BeautifulSoup(response.text, "html.parser")
-
             if soup.title is None:
                 title = None
             else:
@@ -80,13 +81,9 @@ class Crawler:
                 if title == "":
                     title = None
 
-            elements = soup.find_all(_REMOVE_TAGS)
-            for element in elements:
-                element.decompose()
+            chunks = self.chunker.chunk(soup)
 
-            text = soup.get_text(separator="\n", strip=True)
-
-        return CrawledPage(title=title, text=text, url=url)
+        return [CrawledPage(title=title, text=chunk, url=url) for chunk in chunks]
 
     def _path_ends_with_markdown(self, path: str) -> bool:
         lowered = path.lower()

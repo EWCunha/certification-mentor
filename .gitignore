@@ -18,5 +18,6 @@ src/monitoring/monitoring.db
 
 # Eval question bank
 src/evals/eval.db
+src/evals/eval_backup.db
 
 commands.txt

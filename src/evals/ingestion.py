@@ -1,8 +1,8 @@
 from json import loads
 from pathlib import Path
 from httpx import get
+from sqlalchemy.orm import Session
 from evals.schemas import (
-    DB_PATH,
     Choice,
     Domain,
     Principle,
@@ -10,10 +10,8 @@ from evals.schemas import (
     Relevance,
     Scenario,
     TaskStatement,
-    create_database,
-    session_for,
 )
-
+from evals.database import DB_PATH, create_database, session_for
 
 SOURCE_URL = "https://architecturetoautonomy.com/assets/Tools/whetstone/whetstone.html"
 
@@ -141,7 +139,7 @@ def validate(bank: dict) -> None:
             )
 
 
-def clear_bank(session) -> None:
+def clear_bank(session: Session) -> None:
     session.query(Choice).delete()
     session.query(Relevance).delete()
     session.query(Question).delete()
@@ -151,7 +149,7 @@ def clear_bank(session) -> None:
     session.query(Domain).delete()
 
 
-def insert_bank(session, bank: dict) -> None:
+def insert_bank(session: Session, bank: dict) -> None:
     for domain_id, domain in bank["domains"].items():
         session.add(
             Domain(
@@ -235,5 +233,5 @@ def load(path: Path = DB_PATH) -> None:
         )
 
 
-if __name__ == "__main__":
+def main():
     load()

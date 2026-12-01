@@ -10,7 +10,6 @@ from state.state import State, Question
 from monitoring.database import session_for
 from monitoring.schemas import Log
 
-
 SYSTEM_PROMPT = """
 You are an expert in Anthropic's Claude Certified Architect - Foundations (CCAR-F). I need you to help the user 
 study for the CCAR-F exam.
@@ -113,7 +112,12 @@ class Agent:
                 # question.print()
                 prompt = input("Answer: ")
                 if len(prompt) == 1:
-                    correct = state.add_answer(question.number, prompt)
+                    correct, is_valid = state.add_answer(question.number, prompt)
+                    if not is_valid:
+                        print("Invalid input. Please enter a letter for the choice.")
+                        self._log_message(f"User input: {prompt.lower()}")
+                        continue
+
                     self._log_message(
                         f"User answer: {prompt.upper()}. Correct: {correct}"
                     )
@@ -158,10 +162,11 @@ class Agent:
 
             self._to_llm(tools, logger)
 
-    def _to_llm(self, tools: list, logger: Logger) -> None:
+    def _to_llm(self, tools: list, logger: Logger) -> list[str]:
         response = self.rag.llm(self.message_history, tools)
         self._log_message(f"Response: {response}")
         self._add_assistant_message(response)
+        messages = []
         for item in response.output:
             logger.debug(f"Item: {item}")
             if item.type == "function_call":
@@ -174,15 +179,19 @@ class Agent:
                 self._add_function_call_result(result)
                 self._log_message(f"Function call: {item}. Result: {result}")
                 if item.name == "end_exam":
-                    return
+                    return messages
             elif item.type == "message":
                 if item.content[0].text == "":
                     self._add_user_message("continue")
                     self._log_message(f"User message: continue")
                     continue
 
-                print(item.content[0].text)
+                text = item.content[0].text
+                print(text)
+                messages.append(text)
                 self._log_message(f"LLM message: {item.content[0].text}")
+
+        return messages
 
     def _add_user_message(self, prompt: str) -> None:
         self.message_history.append({"role": "user", "content": prompt})

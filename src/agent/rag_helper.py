@@ -3,6 +3,7 @@ from typing import Any, Optional, Union
 from logging import getLogger
 from openai.types.responses import Response
 from agent.index_interface import SearchIndex
+from config.config import CONFIG
 
 
 class RAGBase:
@@ -14,11 +15,11 @@ class RAGBase:
         self,
         index: SearchIndex,
         llm_client: OpenAI,
-        model: str = "gpt-5.4-mini",
+        model: Optional[str] = None,
     ):
         self.index = index
         self.llm_client = llm_client
-        self.model = model
+        self.model = model or CONFIG.get("model").get("generation")
 
     def search(
         self,

@@ -1,7 +1,14 @@
 from dataclasses import dataclass
+from logging import getLogger
+from typing import Union
 from agent.rag_vector import RAGPgVector
+from agent.rag_helper import RAGBase
 from evals.metrics import hit_rate, mrr
 from evals.utils import is_hit, get_questions
+from ingestion.ingestion import ingest
+from helper.utils import get_rag
+from config.config import CONFIG
+from config.constants import DEFAULT_MAX_RESULTS
 
 
 @dataclass
@@ -10,7 +17,9 @@ class EvalItem:
     hits: list[int]
 
 
-def vector_search_eval(rag: RAGPgVector, max_results: int = 5) -> dict[str, float]:
+def vector_search_eval(
+    rag: Union[RAGPgVector, RAGBase], max_results: int = DEFAULT_MAX_RESULTS
+) -> dict[str, float]:
     exam_guide_questions, other_questions = get_questions()
 
     exam_guide_evals = []
@@ -58,24 +67,20 @@ def vector_search_eval(rag: RAGPgVector, max_results: int = 5) -> dict[str, floa
     }
 
 
-if __name__ == "__main__":
-    from openai import OpenAI
+def main():
     from dotenv import load_dotenv
-    from sentence_transformers import SentenceTransformer
-    from psycopg import connect
-    from config.config import CONFIG
-    from helper.helpers import db_connection_string
 
     load_dotenv()
 
-    embedder = SentenceTransformer(
-        CONFIG.get("ingestion").get("memory").get("embedding_model")
-    )
-    conn = connect(db_connection_string())
-    rag = RAGPgVector(
-        embedder=embedder,
-        conn=conn,
-        llm_client=OpenAI(),
-    )
+    logger = getLogger(__name__)
+    logger.info("Starting evaluation")
 
-    print(vector_search_eval(rag))
+    memory_type, max_results = CONFIG.parse_search_eval_params()
+
+    documents = []
+    if memory_type == "runtime":
+        documents = ingest()
+
+    rag = get_rag(memory_type, logger, documents=documents)
+
+    print(vector_search_eval(rag, max_results))

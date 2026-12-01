@@ -43,18 +43,32 @@ class IngestionManager:
 
         logger = getLogger(__name__)
         logger.info(f"Fetching {len(sources)} sources...")
+
+        sources_fetched = 0
+        pages = []
         for source in sources:
             try:
-                page = self.crawler.crawl(
-                    source["url"],
-                )
-                page_data = page.json()
-                source["title"] = page_data["title"]
-                source["text"] = page_data["text"]
+                crawled_pages = self.crawler.crawl(source["url"])
+                sources_fetched += 1
+                for page in crawled_pages:
+                    page_data = page.json()
+                    pages.append(
+                        {
+                            **source,
+                            "title": page_data["title"],
+                            "text": page_data["text"],
+                        }
+                    )
             except Exception as e:
                 logger.error(f"Error crawling {source}: {e}")
 
-        return sources
+        if sources_fetched / len(sources) < self.ingestion_config["success_threshold"]:
+            raise ValueError(
+                f"Success threshold not met: {sources_fetched / len(sources)} < {self.ingestion_config['success_threshold']}"
+            )
+
+        logger.info(f"Fetched {sources_fetched} sources")
+        return pages
 
     def _add_to_persistent_memory(self, json_data: list[dict]):
         """Add data to the persistent memory."""
@@ -80,7 +94,9 @@ class IngestionManager:
 
         logger = getLogger(__name__)
         logger.info(f"Embedding {len(json_data)} documents...")
-        model = SentenceTransformer(self.ingestion_config["memory"]["embedding_model"])
+        embedding_model = SentenceTransformer(
+            self.ingestion_config["embedding"]["model"]
+        )
         texts = [doc["title"] + " " + doc["text"] for doc in json_data]
 
         batch_size = 50
@@ -88,7 +104,7 @@ class IngestionManager:
 
         for i in tqdm(range(0, len(texts), batch_size)):
             batch = texts[i : i + batch_size]
-            batch_vectors = model.encode(batch)
+            batch_vectors = embedding_model.encode(batch)
             vectors.extend(batch_vectors)
 
         return vectors
@@ -103,14 +119,11 @@ class IngestionManager:
         conn = connect(connection_string)
         conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
-        conn.execute(
-            """
+        conn.execute("""
             DROP TABLE IF EXISTS documents
-        """
-        )
+        """)
 
-        conn.execute(
-            """
+        conn.execute("""
             CREATE TABLE documents (
                 id SERIAL PRIMARY KEY,
                 source_id TEXT,
@@ -121,8 +134,7 @@ class IngestionManager:
                 embedding vector(384),
                 enabled BOOLEAN
             )
-            """
-        )
+            """)
 
         for doc, vec in tqdm(zip(json_data, vectors), total=len(json_data)):
             conn.execute(

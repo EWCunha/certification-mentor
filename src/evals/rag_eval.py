@@ -1,18 +1,20 @@
 from openai import OpenAI
 from json import loads
-from psycopg import connect
+from logging import getLogger
 from agent.rag_vector import RAGPgVector
 from evals.utils import get_questions, get_document
-from helper.helpers import db_connection_string
+from helper.utils import get_rag
 from agent.agent import SYSTEM_PROMPT
 from config.config import CONFIG
+from config.constants import DEFAULT_MAX_QUESTIONS_TO_EVALUATE
+from ingestion.ingestion import ingest
 
 
 def rag_eval_generation_with_judge(
-    rag: RAGPgVector, max_questions_to_evaluate: int = 30
+    rag: RAGPgVector, max_questions_to_evaluate: int = DEFAULT_MAX_QUESTIONS_TO_EVALUATE
 ):
     exam_guide_questions, other_questions = get_questions()
-    documents = list(
+    document_ids = list(
         set(
             [
                 question["document_source_id"]
@@ -125,7 +127,7 @@ def rag_eval_generation_with_judge(
 
     judge_llm = OpenAI()
     evals = _evaluate_questions(
-        documents,
+        document_ids,
         rag,
         rag_system_prompt,
         judge_llm,
@@ -154,7 +156,7 @@ def rag_eval_generation_with_judge(
 
 
 def _evaluate_questions(
-    documents: list[str],
+    document_ids: list[str],
     rag: RAGPgVector,
     rag_system_prompt: str,
     judge_llm: OpenAI,
@@ -162,14 +164,12 @@ def _evaluate_questions(
     max_questions_to_evaluate: int = 30,
 ) -> list[dict]:
     evals = []
-    for document in documents:
+    for document_id in document_ids:
         if len(evals) >= max_questions_to_evaluate:
             break
 
-        document = get_document(document, rag.conn)
-        context = rag.build_context(
-            [document], fields=["cca_f_domain", "title", "text"]
-        )
+        chunks = get_document(document_id, rag.conn)
+        context = rag.build_context(chunks, fields=["cca_f_domain", "title", "text"])
         message = [
             {"role": "system", "content": rag_system_prompt},
             {
@@ -189,7 +189,7 @@ def _evaluate_questions(
         ]
 
         response = judge_llm.responses.create(
-            model="gpt-4o-mini",
+            model=CONFIG.get("model").get("evaluation"),
             input=messages,
         )
 
@@ -203,12 +203,18 @@ def _evaluate_questions(
     return evals
 
 
-if __name__ == "__main__":
+def main():
     from dotenv import load_dotenv
 
     load_dotenv()
+    logger = getLogger(__name__)
+    logger.info("Starting evaluation")
 
-    rag = RAGPgVector(
-        embedder=None, conn=connect(db_connection_string()), llm_client=OpenAI()
-    )
-    rag_eval_generation_with_judge(rag)
+    memory_type, max_questions_to_evaluate, model = CONFIG.parse_rag_eval_params()
+
+    documents = []
+    if memory_type == "runtime":
+        documents = ingest()
+
+    rag = get_rag(memory_type, logger, documents=documents, embedder=None, model=model)
+    rag_eval_generation_with_judge(rag, max_questions_to_evaluate)

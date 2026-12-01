@@ -15,11 +15,17 @@ dependencies = [
     "sentence-transformers>=6.2.0",
     "sqlalchemy>=2.1.8",
     "sqlitesearch>=0.3.0",
+    "streamlit>=1.67.0",
     "toyaikit>=0.0.11",
 ]
 
 [project.scripts]
-certification-mentor = "certification_mentor:main"
+exam = "certification_mentor:main"
+eval-search = "evals.search_eval:main"
+eval-rag = "evals.rag_eval:main"
+ingest = "ingestion.ingestion:main"
+eval-ingestion = "evals.ingestion:main"
+
 
 [build-system]
 requires = ["uv_build>=0.12.3,<0.13.0"]

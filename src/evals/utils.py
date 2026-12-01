@@ -37,18 +37,21 @@ def get_questions() -> tuple[list[Question], list[Question]]:
     return exam_guide_questions, other_questions
 
 
-def get_document(source_id: str, connection: Connection) -> str:
+def get_document(source_id: str, connection: Connection) -> list[dict]:
     query_string = """
         SELECT source_id, title, url, cca_f_domain, text
         FROM documents
         WHERE source_id = %s
         """
 
-    rows = connection.execute(query_string, [source_id]).fetchone()
-    return {
-        "source_id": rows[0],
-        "title": rows[1],
-        "url": rows[2],
-        "cca_f_domain": rows[3],
-        "text": rows[4],
-    }
+    rows = connection.execute(query_string, [source_id]).fetchall()
+    return [
+        {
+            "source_id": row[0],
+            "title": row[1],
+            "url": row[2],
+            "cca_f_domain": row[3],
+            "text": row[4],
+        }
+        for row in rows
+    ]

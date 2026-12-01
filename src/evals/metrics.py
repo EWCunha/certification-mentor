@@ -1,4 +1,7 @@
 def hit_rate(relevance: list[list[int]]) -> float:
+    if len(relevance) == 0:
+        return 0.0
+
     cnt = 0
 
     for line in relevance:
@@ -12,6 +15,9 @@ def mrr(relevance: list[list[int]]) -> float:
     """
     Mean Reciprocal Rank
     """
+
+    if len(relevance) == 0:
+        return 0.0
 
     total_score = 0.0
 
