@@ -73,9 +73,16 @@ function Exam() {
     setError("");
     setBusy(path);
     try {
-      setExam(await request(path, getToken, body));
+      const next = await request(path, getToken, body);
+      setExam(next);
+      if ((next.messages || []).some(isFreeLimit)) {
+        setCardOpen(true);
+      }
     } catch (err) {
       setError(err.message);
+      if (isFreeLimit(err.message)) {
+        setCardOpen(true);
+      }
     } finally {
       setBusy("");
     }
@@ -118,6 +125,8 @@ function Exam() {
   );
   const question = exam && !exam.ended ? exam.question : null;
   const overall = exam && exam.stats && exam.stats.overall;
+  const freeLimited =
+    isFreeLimit(error) || (exam && exam.messages && exam.messages.some(isFreeLimit));
 
   return (
     <div className="shell">
@@ -208,8 +217,9 @@ function Exam() {
               {"Score: " + overall.correct + " / " + overall.total}
             </p>
           ) : null}
-          {question ? (
+          {question && !freeLimited ? (
             <AnswerForm
+              key={question.number}
               question={question}
               busy={busy}
               onSubmit={(letter) =>
@@ -219,26 +229,38 @@ function Exam() {
             />
           ) : (
             <div className="start-block">
-              <p className="lede">
-                {exam && exam.ended
-                  ? "This exam is finished."
-                  : "Start when you are ready. The first question can take about a minute."}
-              </p>
-              <button type="button" disabled={!!busy} onClick={() => run("/exam/start")}>
-                {busy ? (
-                  <>
-                    <Spinner /> Starting…
-                  </>
-                ) : (
-                  "Start exam"
-                )}
-              </button>
+              {freeLimited ? (
+                <p className="lede">
+                  The free plan includes 5 questions. Subscribe to regular in the account panel to continue.
+                </p>
+              ) : (
+                <>
+                  <p className="lede">
+                    {exam && exam.ended
+                      ? "This exam is finished."
+                      : "Start when you are ready. The first question can take about a minute."}
+                  </p>
+                  <button type="button" disabled={!!busy} onClick={() => run("/exam/start")}>
+                    {busy ? (
+                      <>
+                        <Spinner /> Starting…
+                      </>
+                    ) : (
+                      "Start exam"
+                    )}
+                  </button>
+                </>
+              )}
             </div>
           )}
         </section>
       </main>
     </div>
   );
+}
+
+function isFreeLimit(text) {
+  return String(text || "").includes("free plan includes 5 questions");
 }
 
 function Spinner() {

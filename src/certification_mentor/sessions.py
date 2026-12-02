@@ -8,6 +8,8 @@ from psycopg.types.json import Jsonb
 from helper.helpers import db_connection_string
 from state.state import Question, State
 
+FREE_ANSWER_LIMIT = 5
+
 
 def message_item(item: Any) -> Any:
     from agent.rag_helper import api_input_item
@@ -61,6 +63,7 @@ def apply_snapshot(state: State, payload: dict[str, Any]) -> list:
 def _payload(value: Any) -> dict[str, Any]:
     if isinstance(value, str):
         return loads(value)
+
     return value
 
 
@@ -72,8 +75,7 @@ def log_exam(session_id: str, user_id: str, message: str) -> None:
     try:
         with connect(db_connection_string()) as conn:
             if not _logs_ready:
-                conn.execute(
-                    """
+                conn.execute("""
                     CREATE TABLE IF NOT EXISTS logs (
                         id BIGSERIAL PRIMARY KEY,
                         session_id TEXT NOT NULL,
@@ -81,14 +83,12 @@ def log_exam(session_id: str, user_id: str, message: str) -> None:
                         timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                         message TEXT NOT NULL
                     )
-                    """
-                )
-                conn.execute(
-                    """
+                    """)
+                conn.execute("""
                     CREATE INDEX IF NOT EXISTS logs_session_id_idx
                     ON logs (session_id)
-                    """
-                )
+                    """)
+
             conn.execute(
                 """
                 INSERT INTO logs (session_id, user_id, message)
@@ -103,16 +103,14 @@ def log_exam(session_id: str, user_id: str, message: str) -> None:
 
 def ensure_sessions_table() -> None:
     with connect(db_connection_string()) as conn:
-        conn.execute(
-            """
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS exam_sessions (
                 id TEXT PRIMARY KEY,
                 payload JSONB NOT NULL,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 locked_at TIMESTAMPTZ
             )
-            """
-        )
+            """)
 
 
 def save_session(session_id: str, payload: dict[str, Any]) -> None:
@@ -151,12 +149,15 @@ def claim_session(session_id: str) -> Optional[dict[str, Any]]:
         ).fetchone()
         if row is not None:
             return _payload(row[0])
+
         exists = conn.execute(
             "SELECT 1 FROM exam_sessions WHERE id = %s",
             (session_id,),
         ).fetchone()
+
     if exists is None:
         return None
+
     return {"busy": True}
 
 
@@ -171,3 +172,43 @@ def release_session(session_id: str) -> None:
 def delete_session(session_id: str) -> None:
     with connect(db_connection_string()) as conn:
         conn.execute("DELETE FROM exam_sessions WHERE id = %s", (session_id,))
+
+
+def _ensure_usage_table(conn) -> None:
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS question_usage (
+            user_id TEXT PRIMARY KEY,
+            answered_count INTEGER NOT NULL
+        )
+        """)
+
+
+def answers_used(user_id: str) -> int:
+    with connect(db_connection_string()) as conn:
+        _ensure_usage_table(conn)
+        row = conn.execute(
+            "SELECT answered_count FROM question_usage WHERE user_id = %s",
+            (user_id,),
+        ).fetchone()
+
+    return int(row[0]) if row else 0
+
+
+def take_free_answer(user_id: str) -> Optional[int]:
+    """Count one free answer. None means the five answers are already used."""
+
+    with connect(db_connection_string()) as conn:
+        _ensure_usage_table(conn)
+        row = conn.execute(
+            """
+            INSERT INTO question_usage (user_id, answered_count)
+            VALUES (%s, 1)
+            ON CONFLICT (user_id) DO UPDATE
+            SET answered_count = question_usage.answered_count + 1
+            WHERE question_usage.answered_count < %s
+            RETURNING answered_count
+            """,
+            (user_id, FREE_ANSWER_LIMIT),
+        ).fetchone()
+
+    return int(row[0]) if row else None

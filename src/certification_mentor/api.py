@@ -28,6 +28,9 @@ from certification_mentor.sessions import (
     release_session,
     save_session,
     snapshot,
+    answers_used,
+    take_free_answer,
+    FREE_ANSWER_LIMIT,
 )
 from config.config import CONFIG
 from helper.helpers import parse_log_level
@@ -36,6 +39,10 @@ from state.state import State
 
 load_dotenv()
 logger = getLogger("exam-api")
+
+FREE_LIMIT_MESSAGE = (
+    "The free plan includes 5 questions. Subscribe to regular to continue."
+)
 
 
 class ChoiceOut(BaseModel):
@@ -110,6 +117,7 @@ def _clerk_frontend_api(key: str) -> str:
     marker = key.find("_", 3)
     if not key.startswith("pk_") or marker < 0:
         return ""
+
     encoded = key[marker + 1 :]
     padding = "=" * (-len(encoded) % 4)
     return b64decode(encoded + padding).decode().removesuffix("$")
@@ -119,12 +127,14 @@ def jwks_url() -> str:
     configured = os.getenv("CLERK_JWKS_URL")
     if configured:
         return configured
+
     host = _clerk_frontend_api(os.getenv("CLERK_PUBLISHABLE_KEY") or "")
     if not host:
         raise HTTPException(
             status_code=503,
             detail="Set CLERK_JWKS_URL or CLERK_PUBLISHABLE_KEY.",
         )
+
     return f"https://{host}/.well-known/jwks.json"
 
 
@@ -132,6 +142,7 @@ def _guard() -> ClerkHTTPBearer:
     global _clerk_guard
     if _clerk_guard is None:
         _clerk_guard = ClerkHTTPBearer(ClerkConfig(jwks_url=jwks_url()))
+
     return _clerk_guard
 
 
@@ -139,6 +150,7 @@ async def require_user(request: Request) -> HTTPAuthorizationCredentials:
     creds = await _guard()(request)
     if creds is None or not creds.decoded or not creds.decoded.get("sub"):
         raise HTTPException(status_code=401, detail="Sign in to continue.")
+
     return creds
 
 
@@ -187,12 +199,14 @@ def _collect_until_question(exam: ExamSession) -> list[str]:
         question = exam.state.last_question()
         if question is not None and not question.answered():
             break
+
         if (
             question is not None
             and exam.state.last_question_number()
             >= exam.agent._total_amount_of_questions
         ):
             break
+
         messages.extend(exam.agent._to_llm(exam.tools, logger))
     return messages
 
@@ -201,8 +215,10 @@ def _finish_if_complete(exam: ExamSession) -> list[str]:
     question = exam.state.last_question()
     if question is None or not question.answered():
         return []
+
     if exam.state.last_question_number() < exam.agent._total_amount_of_questions:
         return []
+
     stats = exam.state.exam_stats()
     exam.agent._add_user_message(
         exam.agent._parse_stats_message(stats, exam.state.questions)
@@ -216,9 +232,11 @@ def _finish_if_complete(exam: ExamSession) -> list[str]:
 def _question_out(exam: ExamSession) -> Optional[QuestionOut]:
     if exam.state.is_exam_ended():
         return None
+
     question = exam.state.last_question()
     if question is None or question.answered():
         return None
+
     return QuestionOut(
         number=question.number,
         stem=question.stem,
@@ -254,9 +272,19 @@ def _claim(session_id: str) -> dict[str, Any]:
     claimed = claim_session(session_id)
     if claimed is None:
         raise HTTPException(status_code=404, detail="Exam session not found.")
+
     if claimed.get("busy"):
         raise HTTPException(status_code=409, detail="Exam request already in progress.")
+
     return claimed
+
+
+def _has_regular_plan(claims: dict[str, Any]) -> bool:
+    pla = claims.get("pla") or ""
+    if isinstance(pla, list):
+        pla = ",".join(str(item) for item in pla)
+
+    return "u:regular" in str(pla).split(",")
 
 
 @app.get("/health")
@@ -268,6 +296,13 @@ def health() -> dict[str, str]:
 def start_exam(
     creds: HTTPAuthorizationCredentials = Depends(require_user),
 ) -> ExamOut:
+    user_id = creds.decoded["sub"]
+    if (
+        not _has_regular_plan(creds.decoded)
+        and answers_used(user_id) >= FREE_ANSWER_LIMIT
+    ):
+        raise HTTPException(status_code=403, detail=FREE_LIMIT_MESSAGE)
+
     rag = get_rag("vector_db", logger)
     try:
         exam = _new_exam(rag, creds.decoded["sub"])
@@ -298,13 +333,25 @@ def answer_exam(
         letter = body.letter.strip().upper()
         if exam.state.is_exam_ended():
             raise HTTPException(status_code=409, detail="Exam already ended.")
+
         question = exam.state.last_question()
         if question is None or question.answered():
             raise HTTPException(status_code=409, detail="No open question.")
+
         if len(letter) != 1 or letter not in ascii_uppercase:
             raise HTTPException(status_code=400, detail="Invalid letter.")
+
         if ascii_uppercase.index(letter) >= len(question.choices):
             raise HTTPException(status_code=400, detail="Invalid letter.")
+
+        user_id = creds.decoded["sub"]
+        at_cap = False
+        if not _has_regular_plan(creds.decoded):
+            used = take_free_answer(user_id)
+            if used is None:
+                raise HTTPException(status_code=403, detail=FREE_LIMIT_MESSAGE)
+
+            at_cap = used >= FREE_ANSWER_LIMIT
 
         correct, is_valid = exam.state.add_answer(question.number, letter)
         if not is_valid:
@@ -315,10 +362,21 @@ def answer_exam(
             dumps({"user_answer": letter, "is_correct": correct})
         )
         messages = []
-        if correct:
-            messages.append("CORRECT\n\nGenerating next question...")
-        messages.extend(_collect_until_question(exam))
-        finished = _finish_if_complete(exam)
+        if at_cap:
+            exam.state.end_exam()
+            if correct:
+                messages.append("CORRECT")
+
+            messages.append(FREE_LIMIT_MESSAGE)
+        else:
+            if correct:
+                messages.append("CORRECT\n\nGenerating next question...")
+
+            messages.extend(_collect_until_question(exam))
+            finished = _finish_if_complete(exam)
+            if finished:
+                messages = finished
+
         feedback = None
         if not correct:
             feedback = FeedbackOut(
@@ -326,8 +384,7 @@ def answer_exam(
                 correct_answer=question.correct_answer_str(),
                 reason=question.reason,
             )
-        if finished:
-            messages = finished
+
         if exam.state.is_exam_ended():
             delete_session(body.session_id)
         else:
@@ -339,11 +396,13 @@ def answer_exam(
                     creds.decoded["sub"],
                 ),
             )
+
         claimed = False
         return _exam_out(body.session_id, exam, messages, feedback)
     except Exception:
         if claimed:
             release_session(body.session_id)
+
         raise
     finally:
         _close_rag(rag)
@@ -363,6 +422,7 @@ def end_exam(
         exam = _restore(rag, payload, body.session_id, creds.decoded["sub"])
         if exam.state.is_exam_ended():
             raise HTTPException(status_code=409, detail="Exam already ended.")
+
         exam.agent._log_message("User input: end")
         stats = exam.state.exam_stats()
         exam.agent._add_user_message(
@@ -377,6 +437,7 @@ def end_exam(
     except Exception:
         if claimed:
             release_session(body.session_id)
+
         raise
     finally:
         _close_rag(rag)
