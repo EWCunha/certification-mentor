@@ -10,6 +10,8 @@ Create a `.env` file in the project root:
 
 ```
 OPENAI_API_KEY=your-openai-api-key
+CLERK_PUBLISHABLE_KEY=your-clerk-publishable-key
+CLERK_JWKS_URL=https://your-clerk-frontend-api/.well-known/jwks.json
 DATABASE_USER=your-database-user
 DATABASE_PASSWORD=your-database-password
 DATABASE_HOST=your-database-host
@@ -143,3 +145,24 @@ With pip, from the activated virtual environment:
 ```bash
 eval-rag --memory-type vector_db --max-questions-to-evaluate 30 --model gpt-5.4-mini
 ```
+
+## Host the exam
+
+The page is a Next.js app in `frontend/`. FastAPI stays the exam API. Vercel runs them as two services in this project: the page at `/`, and `/exam` and `/health` on FastAPI. Each answer loads the exam from Postgres, runs one turn, and saves it back, so a new function instance can continue the exam. Leave `uv run ingest` and the eval commands on your machine. Run `uv run ingest` first so the `documents` table already has rows. `embedding.provider` should be `openai`.
+
+The API reads `OPENAI_API_KEY`, the `DATABASE_*` values, and Clerk. Set `CLERK_PUBLISHABLE_KEY` from the Clerk dashboard. `CLERK_JWKS_URL` is optional when that key is set: the API derives `https://<frontend-api>/.well-known/jwks.json` from it. On Vercel, set the same variables in the project environment. The page reads that publishable key at build time and sends the Clerk token on each exam request. An exam can be continued only by the user who started it. The page reads the card and the `regular` payment from Clerk.
+
+Locally, run the API and the page in two terminals. The API listens on `PORT`, or `8000` when `PORT` is unset. Open `http://localhost:3000`.
+
+```bash
+uv run exam-api
+```
+
+```bash
+npm install
+npm run dev
+```
+
+Run the npm commands from `frontend/`.
+
+The hosted exam writes its trail to a `logs` table in the same Postgres database: session id, Clerk user id, timestamp, and message. `uv run exam` and Streamlit still write `src/monitoring/monitoring.db`. A turn can take about a minute. `vercel.json` allows the function to run for up to 300 seconds.

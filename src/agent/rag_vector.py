@@ -1,15 +1,15 @@
-from sentence_transformers import SentenceTransformer
 from psycopg import Connection
 from typing import Optional, Any
 from agent.rag_helper import RAGBase
 from helper.helpers import vec_to_str
+from config.config import CONFIG
 
 
 class RAGPgVector(RAGBase):
-    embedder: SentenceTransformer
+    embedder: Any
     conn: Connection
 
-    def __init__(self, embedder: SentenceTransformer, conn: Connection, **kwargs):
+    def __init__(self, embedder: Any, conn: Connection, **kwargs):
         super().__init__(index=None, **kwargs)
         self.embedder = embedder
         self.conn = conn
@@ -20,7 +20,16 @@ class RAGPgVector(RAGBase):
         num_results: int = 5,
         filter_dict: Optional[dict[str, Any]] = {"enabled": True},
     ):
-        query_vector = self.embedder.encode(query)
+        if CONFIG.get("ingestion").get("embedding").get("provider") == "huggingface":
+            query_vector = self.embedder.encode(query)
+        else:
+            response = self.embedder.embeddings.create(
+                model=CONFIG.get("ingestion")["embedding"]["model"],
+                input=query,
+                dimensions=384,
+            )
+            query_vector = response.data[0].embedding
+
         query_str = vec_to_str(query_vector)
 
         query_string = """

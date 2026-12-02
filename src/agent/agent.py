@@ -7,8 +7,6 @@ from openai.types.responses import Response
 from agent.rag_helper import RAGBase
 from config.config import CONFIG
 from state.state import State, Question
-from monitoring.database import session_for
-from monitoring.schemas import Log
 
 SYSTEM_PROMPT = """
 You are an expert in Anthropic's Claude Certified Architect - Foundations (CCAR-F). I need you to help the user 
@@ -89,6 +87,7 @@ class Agent:
         self.message_history = [{"role": "system", "content": self.system_prompt}]
         self.tools = tools
         self._session_id = ""
+        self._log_enabled = True
 
     def run(self, prompt: str) -> Response:
         logger = getLogger(__name__)
@@ -218,6 +217,15 @@ class Agent:
         )
 
     def _log_message(self, message: str) -> None:
+        writer = getattr(self, "_log", None)
+        if writer is not None:
+            writer(message)
+            return
+        if not self._log_enabled:
+            return
+        from monitoring.database import session_for
+        from monitoring.schemas import Log
+
         with session_for() as session:
             session.add(Log(session_id=self._session_id, message=message))
             session.commit()

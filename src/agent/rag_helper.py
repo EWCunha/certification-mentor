@@ -6,6 +6,22 @@ from agent.index_interface import SearchIndex
 from config.config import CONFIG
 
 
+def api_input_item(item: Any) -> Any:
+    """Drop output-only fields before a stored turn is sent back to the model."""
+
+    if hasattr(item, "model_dump"):
+        data = item.model_dump(mode="json", by_alias=True, exclude_none=True)
+    elif isinstance(item, dict):
+        data = {key: value for key, value in item.items() if value is not None}
+        if "async_" in data and "async" not in data:
+            data["async"] = data.pop("async_")
+        else:
+            data.pop("async_", None)
+    else:
+        return item
+    return data
+
+
 class RAGBase:
     index: SearchIndex
     llm_client: OpenAI
@@ -42,11 +58,16 @@ class RAGBase:
 
     def llm(self, messages: list[dict[str, Any]], tools: list = []) -> Response:
         logger = getLogger(__name__)
-        logger.debug(f"LLM call: {messages[-1]}")
+        model_input = [api_input_item(item) for item in messages]
+        logger.debug(f"LLM call: {model_input[-1]}")
 
-        response = self.llm_client.responses.create(
-            model=self.model, input=messages, tools=tools, max_tool_calls=6
-        )
+        try:
+            response = self.llm_client.responses.create(
+                model=self.model, input=model_input, tools=tools, max_tool_calls=6
+            )
+        except Exception:
+            logger.exception("OpenAI responses call failed")
+            raise
 
         logger.debug(f"LLM response: {response}")
 

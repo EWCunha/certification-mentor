@@ -6,26 +6,37 @@ readme = "README.md"
 authors = [{ name = "Eduardo W. da Cunha" }]
 requires-python = ">=3.14"
 dependencies = [
-    "beautifulsoup4>=4.15.0",
+    "fastapi>=0.115.0",
+    "fastapi-clerk-auth>=0.0.9",
     "httpx>=0.28.1",
-    "minsearch>=0.2.0",
     "openai>=3.37.0",
     "psycopg[binary]>=3.3.7",
     "python-dotenv>=1.2.4",
+    "toyaikit>=0.0.11",
+    "uvicorn>=0.32.0",
+]
+
+[dependency-groups]
+dev = [
+    "beautifulsoup4>=4.15.0",
+    "minsearch>=0.2.0",
     "sentence-transformers>=6.2.0",
     "sqlalchemy>=2.1.8",
     "sqlitesearch>=0.3.0",
     "streamlit>=1.67.0",
-    "toyaikit>=0.0.11",
 ]
 
 [project.scripts]
 exam = "certification_mentor:main"
+exam-api = "certification_mentor.api:main"
 eval-search = "evals.search_eval:main"
 eval-rag = "evals.rag_eval:main"
 ingest = "ingestion.ingestion:main"
 eval-ingestion = "evals.ingestion:main"
 
+
+[tool.vercel]
+entrypoint = "api.index:app"
 
 [build-system]
 requires = ["uv_build>=0.12.3,<0.13.0"]

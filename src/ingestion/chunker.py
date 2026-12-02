@@ -30,9 +30,13 @@ class Chunker:
                 continue
 
             heading = self._heading(chunks[i])
+            body = self._body(chunks[i], heading)
             pieces = self._chunk_by_blank_line(chunks[i])
             if len(pieces) == 1:
-                pieces = self._pack_sentences(self._body(chunks[i], heading), heading)
+                pieces = self._pack_sentences(body, heading)
+
+            if len(pieces) == 1 and len(pieces[0].split()) > self._max_words:
+                pieces = self._chunk_by_words(body, heading)
 
             pieces = [self._with_heading(heading, piece) for piece in pieces]
             if len(pieces) == 1 and len(pieces[0].split()) >= len(chunks[i].split()):
@@ -82,6 +86,17 @@ class Chunker:
             packed.append(" ".join(current))
 
         return packed
+
+    def _chunk_by_words(self, text: str, heading: str) -> list[str]:
+        budget = self._max_words - len(heading.split())
+        if budget < 1:
+            budget = 1
+
+        words = text.split()
+        return [
+            " ".join(words[start : start + budget])
+            for start in range(0, len(words), budget)
+        ]
 
     def _chunk_by_markdown_heading(self, text: str) -> list[str]:
         matches = list(_MARKDOWN_HEADING.finditer(text))

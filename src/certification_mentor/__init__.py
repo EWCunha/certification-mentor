@@ -1,18 +1,17 @@
-from dotenv import load_dotenv
-from logging import getLogger, basicConfig
-from toyaikit.tools import Tools
-from agent.agent import Agent
-from state.state import State
-from ingestion.ingestion import ingest
-from monitoring.database import create_database
-from config.config import CONFIG
-from helper.helpers import parse_log_level
-from helper.utils import get_rag
-
-load_dotenv()
-
-
 def main():
+    from dotenv import load_dotenv
+    from logging import getLogger, basicConfig
+    from toyaikit.tools import Tools
+    from agent.agent import Agent
+    from state.state import State
+    from ingestion.ingestion import ingest
+    from monitoring.database import create_database
+    from config.config import CONFIG
+    from helper.helpers import parse_log_level
+    from helper.utils import get_rag
+
+    load_dotenv()
+
     # parse commands
     CONFIG.parse_commands()
 

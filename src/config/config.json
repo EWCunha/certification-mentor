@@ -13,7 +13,8 @@
         },
         "sources_path": "src/ingestion/sources.json",
         "embedding": {
-            "model": "all-MiniLM-L6-v2",
+            "provider": "openai",
+            "model": "text-embedding-3-small",
             "chunk_size": 200
         }
     },

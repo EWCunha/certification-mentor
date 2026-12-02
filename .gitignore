@@ -21,3 +21,8 @@ src/evals/eval.db
 src/evals/eval_backup.db
 
 commands.txt
+.vercel
+.env*
+
+node_modules/
+frontend/.next/

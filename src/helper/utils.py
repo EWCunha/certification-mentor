@@ -1,8 +1,5 @@
 from logging import Logger
 from typing import Union
-from sentence_transformers import SentenceTransformer
-from sqlitesearch import TextSearchIndex
-from minsearch import Index
 from openai import OpenAI
 from psycopg import connect
 from agent.rag_vector import RAGPgVector
@@ -13,6 +10,8 @@ from helper.helpers import db_connection_string
 
 def get_rag(memory_type: str, logger: Logger, **kwargs) -> Union[RAGPgVector, RAGBase]:
     if memory_type == "runtime":
+        from minsearch import Index
+
         logger.debug("Initializing index")
         if kwargs.get("index", None) is None:
             index = Index(
@@ -31,6 +30,8 @@ def get_rag(memory_type: str, logger: Logger, **kwargs) -> Union[RAGPgVector, RA
         )
 
     elif memory_type == "persistent":
+        from sqlitesearch import TextSearchIndex
+
         logger.debug("Initializing index")
         if kwargs.get("index", None) is None:
             index = TextSearchIndex(
@@ -51,9 +52,17 @@ def get_rag(memory_type: str, logger: Logger, **kwargs) -> Union[RAGPgVector, RA
         logger.debug("Initializing RAG")
 
         if "embedder" not in kwargs:
-            embedder = SentenceTransformer(
-                CONFIG.get("ingestion").get("embedding").get("model")
-            )
+            if (
+                CONFIG.get("ingestion").get("embedding").get("provider")
+                == "huggingface"
+            ):
+                from sentence_transformers import SentenceTransformer
+
+                embedder = SentenceTransformer(
+                    CONFIG.get("ingestion").get("embedding").get("model")
+                )
+            else:
+                embedder = OpenAI()
         else:
             embedder = kwargs["embedder"]
 

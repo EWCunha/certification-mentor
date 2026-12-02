@@ -2,7 +2,7 @@ from json import load
 from logging import getLogger
 from sqlitesearch import TextSearchIndex
 from time import sleep
-from sentence_transformers import SentenceTransformer
+from openai import OpenAI
 from psycopg import connect
 from tqdm.auto import tqdm
 from ingestion.crawler import Crawler
@@ -94,9 +94,15 @@ class IngestionManager:
 
         logger = getLogger(__name__)
         logger.info(f"Embedding {len(json_data)} documents...")
-        embedding_model = SentenceTransformer(
-            self.ingestion_config["embedding"]["model"]
-        )
+        if self.ingestion_config["embedding"]["provider"] == "huggingface":
+            from sentence_transformers import SentenceTransformer
+
+            embedding_model = SentenceTransformer(
+                self.ingestion_config["embedding"]["model"]
+            )
+        else:
+            embedding_model = OpenAI()
+
         texts = [doc["title"] + " " + doc["text"] for doc in json_data]
 
         batch_size = 50
@@ -104,7 +110,18 @@ class IngestionManager:
 
         for i in tqdm(range(0, len(texts), batch_size)):
             batch = texts[i : i + batch_size]
-            batch_vectors = embedding_model.encode(batch)
+            if self.ingestion_config["embedding"]["provider"] == "huggingface":
+                batch_vectors = embedding_model.encode(batch)
+            else:
+                result = embedding_model.embeddings.create(
+                    model=CONFIG.get("ingestion")["embedding"]["model"],
+                    input=batch,
+                    dimensions=384,
+                )
+                batch_vectors = [
+                    result.data[j].embedding for j in range(len(result.data))
+                ]
+
             vectors.extend(batch_vectors)
 
         return vectors
